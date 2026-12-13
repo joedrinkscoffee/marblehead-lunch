@@ -10,26 +10,36 @@ Ask for a school and a day, for example "what's for lunch at Glover tomorrow". I
 3. A GraphQL call to `api.schoolnutritionandfitness.com/graphql` returns that month's items by day.
 4. Alexa reads the day's menu exactly as the published calendar shows it, then ends. Always-available items the district hides from the calendar (milk, bagel, sun butter, daily sandwich) are left out.
 
-## Set it up: import from GitHub (easiest, about 5 minutes)
-1. Sign in at https://developer.amazon.com/alexa/console/ask with the **same Amazon account your Echo uses**.
-2. **Create Skill**, name it "Marblehead Lunch", locale English (US), choose **Other > Custom > Alexa-hosted (Node.js)**, region US East.
-3. For the template, choose **Import skill** and paste `https://github.com/joedrinkscoffee/marblehead-lunch.git`.
-4. When it finishes, open **Build** and click **Build skill**, then go to **Test**, set testing to "Development", and type "ask marblehead lunch what's for lunch at glover tomorrow".
+## Where the code runs: Cloudflare Workers (free)
+Amazon is retiring Alexa-hosted skills: no new ones since December 8, 2026, and existing ones must move to self-hosting by March 2027 ([Amazon's notice](https://developer.amazon.com/en-US/docs/alexa/hosted-skills/alexa-hosted-skills-create.html#unhosting)). So the skill's code now runs as a Cloudflare Worker, and the Alexa skill just points at it over HTTPS. [`worker/dist/worker.js`](worker/dist/worker.js) is a single file you paste into Cloudflare; it behaves exactly like `lambda/` (one answer from the calendar items, then it ends).
 
-## Set it up by hand (about 15 minutes, free)
-1. Sign in at https://developer.amazon.com/alexa/console/ask with the **same Amazon account your Echo uses**.
-2. **Create Skill**, name it "Marblehead Lunch", choose **Other > Custom > Alexa-hosted (Node.js)**, region US East, template "Start from scratch".
-3. **Build > Interaction Model > JSON Editor**: paste `skill-package/interactionModels/custom/en-US.json`, then **Save** and **Build skill**.
-4. **Code** tab: replace `index.js` and `package.json` with the files in `lambda/`, add a new file `menu.js` with the one in `lambda/`, then **Deploy**.
-5. **Test** tab: set testing to "Development" and type "ask marblehead lunch what's for lunch at glover tomorrow".
+### Move an existing Alexa-hosted skill (keeps the same skill, name and voice model)
+1. Sign up at https://dash.cloudflare.com (free plan). Go to **Workers & Pages > Create > Create Worker**, start from "Hello World", name it `marblehead-lunch`, and click **Deploy**.
+2. Click **Edit code**, delete everything, paste the whole of [`worker/dist/worker.js`](worker/dist/worker.js), and click **Deploy**. Copy the Worker URL (like `https://marblehead-lunch.<you>.workers.dev`). Opening it in a browser should show "Marblehead Lunch skill endpoint".
+3. In the Alexa console (https://developer.amazon.com/alexa/console/ask), on the skill list, click **Copy Skill ID** under "Marblehead Lunch".
+4. Back in Cloudflare, open the Worker's **Settings > Variables and Secrets**, click **Add**, name `SKILL_ID`, paste the skill id as the value, and **Deploy**. This makes the Worker answer only your skill.
+5. In the Alexa console, open the skill. Optional backup: **Code** tab > **Download Skill**.
+6. **Build > Endpoint**: choose **HTTPS**, paste the Worker URL under Default Region, for the certificate pick "My development endpoint is a sub-domain of a domain that has a wildcard certificate from a certificate authority", and click **Save Endpoints**.
+7. **Test** tab: make sure testing is set to "Development", then type "ask marblehead lunch what's for lunch at brown tomorrow". Then try it out loud on an Echo.
+
+The skill id, name, interaction model and any Alexa app Routines stay as they are. The skill keeps no S3 or DynamoDB data, so there is nothing else to move, and a development skill doesn't need certification. If something fails, the Worker's **Logs** tab in Cloudflare shows each request.
+
+### Start a new skill from scratch
+1. Do steps 1 and 2 above.
+2. In the Alexa console, **Create Skill**: name "Marblehead Lunch", English (US), **Other > Custom**, hosting **Provision your own**, template "Start from scratch".
+3. **Build > Interaction Model > JSON Editor**: paste `skill-package/interactionModels/custom/en-US.json`, **Save**, **Build skill**.
+4. Do steps 3, 4, 6 and 7 above.
 
 Development skills work right away on every Echo on that Amazon account. No publishing needed for your household.
+
+### Updating the code later
+Edit `lambda/menu.js` or `worker/worker.js`, rebuild the single file with `npx esbuild worker/worker.js --bundle --format=esm --platform=neutral --external:https --outfile=worker/dist/worker.js`, and paste it into the Worker editor again (or run `npx wrangler deploy` from `worker/`).
 
 ## Saying it naturally
 Custom skills need their name in the phrase: "Alexa, ask Marblehead Lunch what's for lunch at Village tomorrow." To shorten that for your own household, make an Alexa app **Routine**: for example, when you say "what's for lunch tomorrow", the action is **Customized > "ask marblehead lunch what's for lunch at village tomorrow"** (use your own kids' school).
 
 ## Options
-- If no school is said, Alexa asks which one. (Optional: set env var `DEFAULT_SCHOOL` to `brown`, `glover`, `village`, `vets`, or `high` to skip that question.)
+- If no school is said, Alexa asks which one. (Optional: add a Worker variable `DEFAULT_SCHOOL` set to `brown`, `glover`, `village`, `vets`, or `high` to skip that question.)
 - If no day is said, it answers for today before 1 PM and for tomorrow after.
 
 ## Try it locally
@@ -39,15 +49,5 @@ node try.js glover 2026-11-13
 ```
 (In a proxied sandbox, prefix with `NODE_USE_ENV_PROXY=1`.)
 
-## Backup: host the code on Cloudflare Workers (free)
-Optional alternative to Alexa-hosted.
-1. Sign up at https://dash.cloudflare.com (free plan). Go to **Workers & Pages > Create > Create Worker** (start from "Hello World"), name it `marblehead-lunch`, and click **Deploy**.
-2. Click **Edit code**, replace everything with [`worker/dist/worker.js`](worker/dist/worker.js), and click **Deploy**. Copy the Worker URL (like `https://marblehead-lunch.<you>.workers.dev`).
-3. In the Alexa console, **Create Skill** again: name "Marblehead Lunch", English (US), **Other > Custom**, and for hosting choose **Provision your own** (not Alexa-hosted). Template: Start from scratch.
-4. **Build > Interaction Model > JSON Editor**: paste `skill-package/interactionModels/custom/en-US.json`, **Save**, **Build skill**.
-5. **Build > Endpoint**: choose **HTTPS**, paste the Worker URL as Default Region, pick "My development endpoint is a sub-domain of a domain that has a wildcard certificate from a certificate authority", and **Save Endpoints**.
-6. **Test**: set to Development and say "open marblehead lunch". Delete the old Alexa-hosted test skills so their names don't clash.
-7. Optional: in the Worker's **Settings > Variables**, add `SKILL_ID` (from the skill list) so only your skill can call it.
-
 ## Notes
-- Alexa-hosted skills build and run on **Node.js 16**, so `lambda/` has no `engines` requirement and falls back to Node's `https` module when `fetch` isn't available. Keep dependencies Node 16 compatible.
+- `lambda/` is the original Alexa-hosted (Node.js 16) version. The Worker reuses `lambda/menu.js`, so keep that file free of Node-only dependencies; it uses `fetch` and only falls back to Node's `https` module on old Node.
