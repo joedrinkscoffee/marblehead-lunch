@@ -1,4 +1,5 @@
 // Single-file build of worker/worker.js (built with esbuild). Paste this into the Cloudflare dashboard editor.
+// Rebuild: npx esbuild worker/worker.js --bundle --format=esm --platform=neutral --external:https --outfile=worker/dist/worker.js
 var __create = Object.create;
 var __defProp = Object.defineProperty;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
@@ -12,7 +13,11 @@ var __require = /* @__PURE__ */ ((x) => typeof require !== "undefined" ? require
   throw Error('Dynamic require of "' + x + '" is not supported');
 });
 var __commonJS = (cb, mod) => function __require2() {
-  return mod || (0, cb[__getOwnPropNames(cb)[0]])((mod = { exports: {} }).exports, mod), mod.exports;
+  try {
+    return mod || (0, cb[__getOwnPropNames(cb)[0]])((mod = { exports: {} }).exports, mod), mod.exports;
+  } catch (e) {
+    throw mod = 0, e;
+  }
 };
 var __copyProps = (to, from, except, desc) => {
   if (from && typeof from === "object" || typeof from === "function") {
@@ -31,9 +36,9 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
   mod
 ));
 
-// lambda/menu.js
+// ../lambda/menu.js
 var require_menu = __commonJS({
-  "lambda/menu.js"(exports, module) {
+  "../lambda/menu.js"(exports, module) {
     var MENUTYPE_URL = "https://www.schoolnutritionandfitness.com/webmenus2/api/menutypeController.php/show";
     var GRAPHQL_URL = "https://api.schoolnutritionandfitness.com/graphql";
     var TZ = "America/New_York";
@@ -186,21 +191,21 @@ var require_menu = __commonJS({
   }
 });
 
-// worker/worker.js
+// worker.js
 var import_menu = __toESM(require_menu());
 
-// worker/dates.js
+// dates.js
 var pickDate = (menu2, v) => menu2.pickDate(v);
 
-// worker/worker.js
+// worker.js
 var ASK_SCHOOL = "Which school? Brown, Glover, Village, Vets, or the high school?";
-function reply(text, { endSession = true, attributes = {} } = {}) {
+function reply(text, { endSession = true, attributes = {}, card = true, reprompt = text } = {}) {
   return Response.json({
     version: "1.0",
     sessionAttributes: attributes,
     response: {
       outputSpeech: { type: "PlainText", text },
-      ...endSession ? { card: { type: "Simple", title: "School lunch", content: text } } : { reprompt: { outputSpeech: { type: "PlainText", text } } },
+      ...endSession ? card ? { card: { type: "Simple", title: "School lunch", content: text } } : {} : { reprompt: { outputSpeech: { type: "PlainText", text: reprompt } } },
       shouldEndSession: endSession
     }
   });
@@ -227,12 +232,12 @@ var worker_default = {
     if (env.SKILL_ID && body.session?.application?.applicationId !== env.SKILL_ID) {
       return new Response("wrong skill", { status: 403 });
     }
-    if (req.type === "LaunchRequest") return reply(`Marblehead school lunch. ${ASK_SCHOOL}`, { endSession: false });
+    if (req.type === "LaunchRequest") return reply(`Marblehead school lunch. ${ASK_SCHOOL}`, { endSession: false, reprompt: ASK_SCHOOL });
     if (req.type === "IntentRequest") {
       const name = req.intent?.name;
       if (name === "GetLunchIntent") return lunch(env, req, attrs);
-      if (name === "AMAZON.HelpIntent") return reply("You can ask what's for lunch at any Marblehead school, for example, what's for lunch at Glover tomorrow.", { endSession: false });
-      return reply("Okay.");
+      if (name === "AMAZON.HelpIntent") return reply("You can ask what's for lunch at any Marblehead school, for example, what's for lunch at Glover tomorrow. The schools are Brown, Glover, Village, Vets, and the high school.", { endSession: false, reprompt: "Which school?" });
+      return reply("Okay.", { card: false });
     }
     return Response.json({ version: "1.0", response: { shouldEndSession: true } });
   }
